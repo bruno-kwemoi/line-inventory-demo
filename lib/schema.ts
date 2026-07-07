@@ -19,7 +19,10 @@ export const inventoryItemSchema = z.object({
 
 export type InventoryItemInput = z.infer<typeof inventoryItemSchema>;
 
-export const STATUS = ['in_stock', 'transferred', 'sold'] as const;
+// A transfer changes an item's `store`, not its `status` — the item is still
+// in stock, just at a different location. `status` only tracks whether it's
+// sellable at all.
+export const STATUS = ['in_stock', 'sold'] as const;
 export type Status = (typeof STATUS)[number];
 
 export interface InventoryItem extends InventoryItemInput {

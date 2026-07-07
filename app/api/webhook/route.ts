@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { lineClient, replyText, downloadContent } from '@/lib/line';
-import { updateItemStatus, listItems } from '@/lib/db';
-import type { WebhookEvent } from '@line/bot-sdk';
+import { listItems, getItem, sellItem, transferItem } from '@/lib/db';
+import { mainMenuMessage, storeQuickReply, itemCarousel } from '@/lib/messages';
+import type { WebhookEvent, Message } from '@line/bot-sdk';
 
 export const runtime = 'nodejs';
 
@@ -36,8 +37,18 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({ ok: true });
 }
 
+async function reply(replyToken: string, message: unknown) {
+  return lineClient.replyMessage(replyToken, message as Message);
+}
+
 async function handleEvent(event: WebhookEvent) {
   try {
+    // First contact (or re-follow after unblocking) — show the menu right away.
+    if (event.type === 'follow') {
+      await reply(event.replyToken, mainMenuMessage());
+      return;
+    }
+
     if (event.type === 'message' && event.message.type === 'image') {
       // Staff sent a photo directly in chat. Pull the binary now — LINE's
       // hosted copy isn't permanent — then prompt them to finish details via LIFF.
@@ -54,14 +65,37 @@ async function handleEvent(event: WebhookEvent) {
       return;
     }
 
+    // Any plain text message falls back to the menu, rather than a canned
+    // "not set up to reply" response — this is what staff see if they type
+    // something instead of using the buttons.
+    if (event.type === 'message' && event.message.type === 'text') {
+      await reply(event.replyToken, mainMenuMessage());
+      return;
+    }
+
     if (event.type === 'postback') {
-      // Rich menu buttons / quick replies send postback data like "action=sold&itemId=abc123"
       const params = new URLSearchParams(event.postback.data);
       const action = params.get('action');
       const itemId = params.get('itemId');
+      const store = params.get('store');
+
+      if (action === 'pick_store') {
+        await reply(event.replyToken, storeQuickReply('Which store?', 'inventory'));
+        return;
+      }
+
+      if (action === 'inventory' && store) {
+        const items = await listItems({ store, status: 'in_stock' });
+        if (items.length === 0) {
+          await replyText(event.replyToken, `No items in stock at ${store}.`);
+        } else {
+          await reply(event.replyToken, itemCarousel(items));
+        }
+        return;
+      }
 
       if (action === 'sold' && itemId) {
-        const updated = await updateItemStatus(itemId, 'sold');
+        const updated = await sellItem(itemId);
         await replyText(
           event.replyToken,
           updated ? `Marked "${updated.productName}" as sold.` : 'Could not find that item.'
@@ -69,28 +103,27 @@ async function handleEvent(event: WebhookEvent) {
         return;
       }
 
-      if (action === 'transfer' && itemId) {
-        const updated = await updateItemStatus(itemId, 'transferred');
-        await replyText(
+      if (action === 'transfer_pick' && itemId) {
+        const item = await getItem(itemId);
+        if (!item) {
+          await replyText(event.replyToken, 'Could not find that item.');
+          return;
+        }
+        await reply(
           event.replyToken,
-          updated ? `Marked "${updated.productName}" as transferred.` : 'Could not find that item.'
+          storeQuickReply(`Transfer "${item.productName}" to which store?`, 'transfer', { itemId }, item.store)
         );
         return;
       }
 
-      if (action === 'check_stock') {
-        const items = await listItems({ status: 'in_stock' });
-        await replyText(event.replyToken, `${items.length} items currently in stock across all stores.`);
+      if (action === 'transfer' && itemId && store) {
+        const updated = await transferItem(itemId, store);
+        await replyText(
+          event.replyToken,
+          updated ? `Transferred "${updated.productName}" to ${store}.` : 'Could not find that item.'
+        );
         return;
       }
-    }
-
-    if (event.type === 'message' && event.message.type === 'text') {
-      const liffUrl = `https://liff.line.me/${process.env.NEXT_PUBLIC_LIFF_ID}`;
-      await replyText(
-        event.replyToken,
-        `To register a new item, tap "New Item" on the menu below, or open the form directly:\n${liffUrl}`
-      );
     }
   } catch (err) {
     console.error('Webhook handler error:', err);

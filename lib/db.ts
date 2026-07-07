@@ -1,75 +1,106 @@
-import { promises as fs } from 'fs';
-import path from 'path';
-import { InventoryItem, Status } from './schema';
+import { getPocketBase } from './pocketbase';
+import { InventoryItem, InventoryItemInput, Status } from './schema';
+import type { RecordModel } from 'pocketbase';
 
 /**
- * Two backends, same function signatures either way:
- *  - On Netlify (process.env.NETLIFY is set), uses Netlify Blobs — Netlify's
- *    functions have no writable filesystem, so a JSON file wouldn't persist there.
- *  - Locally (`npm run dev`), falls back to a JSON file on disk, same as before.
+ * Data lives in PocketBase now. Create a collection named "items" in your
+ * PocketBase dashboard with these fields before running this:
  *
- * This is still a single-blob/single-file store, fine for a demo. Move to a
- * real database (Postgres/Supabase/etc.) before this goes past that.
+ *   brand         text
+ *   productName   text
+ *   price         number
+ *   condition     text   (or select: S / A / B / C)
+ *   store         text   (or select, matching STORES in lib/schema.ts)
+ *   status        text   (or select: in_stock / sold)
+ *   notes         text   (optional)
+ *   lineUserId    text
+ *   photoDataUrl  text   (optional — base64 preview; swap for a file field + real storage later)
+ *
+ * PocketBase already gives every record an `id` and a `created` timestamp,
+ * so those aren't separate fields — see toInventoryItem() below.
+ *
+ * Recommended: leave the collection's List/View/Create/Update API rules
+ * blank (superusers only) — this app authenticates as a superuser via
+ * lib/pocketbase.ts, so nothing else needs public access to the collection.
  */
-const DB_PATH = path.join(process.cwd(), 'data', 'inventory.json');
-const BLOB_KEY = 'inventory';
+const COLLECTION = 'items';
 
-const useBlobs = Boolean(process.env.NETLIFY);
-
-async function getBlobStore() {
-  const { getStore } = await import('@netlify/blobs');
-  return getStore('inventory-store');
-}
-
-async function readAll(): Promise<InventoryItem[]> {
-  if (useBlobs) {
-    const store = await getBlobStore();
-    const data = await store.get(BLOB_KEY, { type: 'json' });
-    return (data as InventoryItem[]) ?? [];
-  }
-  try {
-    const raw = await fs.readFile(DB_PATH, 'utf-8');
-    return JSON.parse(raw);
-  } catch {
-    return [];
-  }
-}
-
-async function writeAll(items: InventoryItem[]) {
-  if (useBlobs) {
-    const store = await getBlobStore();
-    await store.setJSON(BLOB_KEY, items);
-    return;
-  }
-  await fs.mkdir(path.dirname(DB_PATH), { recursive: true });
-  await fs.writeFile(DB_PATH, JSON.stringify(items, null, 2), 'utf-8');
+function toInventoryItem(record: RecordModel): InventoryItem {
+  return {
+    id: record.id,
+    brand: record.brand,
+    productName: record.productName,
+    price: record.price,
+    condition: record.condition,
+    store: record.store,
+    status: record.status,
+    notes: record.notes || undefined,
+    lineUserId: record.lineUserId,
+    photoDataUrl: record.photoDataUrl || undefined,
+    registeredAt: record.created,
+  };
 }
 
 export async function listItems(filter?: { store?: string; status?: Status }) {
-  const items = await readAll();
-  return items.filter(
-    (i) => (!filter?.store || i.store === filter.store) && (!filter?.status || i.status === filter.status)
-  );
+  const pb = await getPocketBase();
+  const parts: string[] = [];
+  const params: Record<string, unknown> = {};
+
+  if (filter?.store) {
+    parts.push('store = {:store}');
+    params.store = filter.store;
+  }
+  if (filter?.status) {
+    parts.push('status = {:status}');
+    params.status = filter.status;
+  }
+
+  const records = await pb.collection(COLLECTION).getFullList({
+    filter: parts.length ? pb.filter(parts.join(' && '), params) : undefined,
+    sort: '-created',
+  });
+
+  return records.map(toInventoryItem);
 }
 
-export async function createItem(item: InventoryItem) {
-  const items = await readAll();
-  items.unshift(item);
-  await writeAll(items);
-  return item;
+export async function getItem(id: string) {
+  const pb = await getPocketBase();
+  try {
+    const record = await pb.collection(COLLECTION).getOne(id);
+    return toInventoryItem(record);
+  } catch {
+    return null;
+  }
 }
 
-export async function updateItemStatus(id: string, status: Status) {
-  const items = await readAll();
-  const idx = items.findIndex((i) => i.id === id);
-  if (idx === -1) return null;
-  items[idx].status = status;
-  await writeAll(items);
-  return items[idx];
+export async function createItem(input: InventoryItemInput): Promise<InventoryItem> {
+  const pb = await getPocketBase();
+  const record = await pb.collection(COLLECTION).create({ ...input, status: 'in_stock' });
+  return toInventoryItem(record);
+}
+
+export async function sellItem(id: string) {
+  const pb = await getPocketBase();
+  try {
+    const record = await pb.collection(COLLECTION).update(id, { status: 'sold' });
+    return toInventoryItem(record);
+  } catch {
+    return null;
+  }
+}
+
+export async function transferItem(id: string, toStore: string) {
+  const pb = await getPocketBase();
+  try {
+    const record = await pb.collection(COLLECTION).update(id, { store: toStore });
+    return toInventoryItem(record);
+  } catch {
+    return null;
+  }
 }
 
 export async function weeklySummary() {
-  const items = await readAll();
+  const items = await listItems();
   const sold = items.filter((i) => i.status === 'sold');
   const revenue = sold.reduce((sum, i) => sum + i.price, 0);
   return { totalItems: items.length, soldCount: sold.length, revenue };

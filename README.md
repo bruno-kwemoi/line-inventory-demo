@@ -5,19 +5,39 @@ form → appraisal-ticket confirmation pushed back into the LINE chat.
 
 ## What's real vs. stubbed
 
-- **Real**: webhook signature verification, event handling (image/text/postback),
+- **Real**: webhook signature verification, event handling (image/text/postback/follow),
   LIFF profile resolution, form → API → push-confirmation round trip, rich menu
-  setup script.
-- **Stubbed for the demo**: `lib/db.ts` writes to a JSON file on disk, not a real
-  database. This works for `npm run dev` locally but **will not persist reliably
-  once deployed to Vercel** (serverless filesystems are ephemeral). Swap it for
-  Postgres/Supabase/PlanetScale before this goes further than a demo — the
-  function signatures (`listItems`, `createItem`, `updateItemStatus`,
-  `weeklySummary`) are the contract the rest of the app calls, so keep those
-  the same and only change the internals.
-- Photo bytes are downloaded from LINE in the webhook handler but not
-  re-uploaded anywhere (there's a `TODO` in `app/api/webhook/route.ts`) — wire
-  in S3/GCS/R2 there when you're ready.
+  setup script, the menu/inventory/sell/transfer chat flows, PocketBase-backed storage.
+- **Stubbed for the demo**: photo bytes are downloaded from LINE in the webhook
+  handler but not re-uploaded anywhere (there's a `TODO` in
+  `app/api/webhook/route.ts`) — wire in S3/GCS/R2 there when you're ready.
+  `photoDataUrl` is stored as a base64 string in the meantime, fine for a demo,
+  not for real photo volume.
+
+## PocketBase setup
+
+1. Run PocketBase (self-hosted binary, Fly.io, PocketHost.io, etc.) and create
+   your first superuser: `./pocketbase superuser create you@example.com yourpassword`
+2. In the PocketBase dashboard, create a collection named **`items`** with:
+   | field | type |
+   |---|---|
+   | brand | text |
+   | productName | text |
+   | price | number |
+   | condition | text (or select: S / A / B / C) |
+   | store | text (or select, matching `STORES` in `lib/schema.ts`) |
+   | status | text (or select: in_stock / sold) |
+   | notes | text, optional |
+   | lineUserId | text |
+   | photoDataUrl | text, optional |
+
+   `id` and `created` are automatic — `created` doubles as `registeredAt`.
+3. Leave the collection's **List/View/Create/Update API rules blank** (superusers
+   only). This app authenticates as a superuser (see `lib/pocketbase.ts`), so
+   nothing else needs public access — leaving the rules open would let anyone
+   with the collection URL read or write your inventory.
+4. Set `POCKETBASE_URL`, `POCKETBASE_ADMIN_EMAIL`, `POCKETBASE_ADMIN_PASSWORD`
+   in `.env.local`.
 
 ## 1. Install
 
@@ -67,10 +87,16 @@ Then in the console, set the **Webhook URL** (Messaging API tab) to
 
 ## 4. Try the flow
 
-1. Add the Official Account as a friend (QR code is in the console).
-2. Send it a photo → bot replies with a LIFF link.
-3. Tap the link → fills out brand/price/condition/store → submits.
-4. A ticket-style confirmation card pushes back into the chat.
+1. Add the Official Account as a friend (QR code is in the console) — you'll
+   get the menu (New Item / Inventory) right away.
+2. **New Item**: send a photo in chat, or tap the menu button → fills out
+   brand/price/condition/store → submits → a ticket-style confirmation card
+   pushes back into the chat.
+3. **Inventory**: tap the menu button → pick a store → see its in-stock
+   items as swipeable cards, each with **Sold** and **Transfer** buttons.
+   Transfer asks which destination store (excluding the current one) and
+   moves the item there — still in stock, just relocated.
+4. Any typed message (not a button tap) brings the menu back up.
 
 ## 5. Rich menu (the "New Item / Check Stock / Sold / Transfer" buttons)
 
@@ -84,25 +110,32 @@ Re-run this any time you change button positions — LINE requires a new
 
 ## 6. Deploy
 
-Push to Vercel as normal. After deploying:
+Deployed via Netlify (connected to your GitHub repo, auto-detects Next.js
+through `netlify.toml` / `@netlify/plugin-nextjs`). After deploying:
 
 - Update the LIFF Endpoint URL (on the LINE Login channel's LIFF tab) to the
   real production URL.
 - Update the Messaging API Webhook URL to `https://<prod-domain>/api/webhook`.
 - Set `LINE_CHANNEL_ACCESS_TOKEN`, `LINE_CHANNEL_SECRET`, `NEXT_PUBLIC_LIFF_ID`,
-  and `OWNER_LINE_USER_IDS` as Vercel env vars.
-- Swap `lib/db.ts` for a real database before relying on this beyond a demo.
+  `POCKETBASE_URL`, `POCKETBASE_ADMIN_EMAIL`, `POCKETBASE_ADMIN_PASSWORD`, and
+  `OWNER_LINE_USER_IDS` as Netlify environment variables. Your PocketBase
+  instance needs to be reachable from the public internet (not `localhost`)
+  once deployed — same as when you were pointing at it via ngrok locally, but
+  now permanently, so a self-hosted VPS or PocketHost.io URL rather than a
+  tunnel.
 
 ## Where things live
 
 ```
-app/api/webhook/route.ts     bot backend — receives LINE events
+app/api/webhook/route.ts     bot backend — receives LINE events, drives the menu/inventory/sell/transfer flows
 app/api/inventory/route.ts   LIFF form posts here; pushes confirmation card
 app/api/push-report/route.ts weekly owner summary, trigger via cron
 app/register/page.tsx        the LIFF form itself
 lib/line.ts                  Messaging API client + signature verification
 lib/liff-client.ts           client-side LIFF init / profile hook
-lib/db.ts                    demo datastore — replace before production
+lib/pocketbase.ts            PocketBase client + superuser auth
+lib/db.ts                    data access (listItems, createItem, sellItem, transferItem, etc.)
+lib/messages.ts              LINE message builders — menu, store quick-reply, item carousel
 lib/schema.ts                shared Zod schema (form + API validate the same shape)
 scripts/setup-rich-menu.mjs  one-time rich menu creation/upload
 ```

@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { randomUUID } from 'crypto';
 import { inventoryItemSchema } from '@/lib/schema';
 import { createItem, listItems } from '@/lib/db';
 import { pushFlex } from '@/lib/line';
@@ -20,12 +19,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
 
-  const item = await createItem({
-    ...parsed.data,
-    id: randomUUID(),
-    status: 'in_stock',
-    registeredAt: new Date().toISOString(),
-  });
+  const item = await createItem(parsed.data);
 
   // Push an appraisal-ticket style confirmation card back into the chat the
   // item was registered from. This uses push quota, so keep it to one push
