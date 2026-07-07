@@ -11,8 +11,8 @@ form → appraisal-ticket confirmation pushed back into the LINE chat.
 - **Stubbed for the demo**: photo bytes are downloaded from LINE in the webhook
   handler but not re-uploaded anywhere (there's a `TODO` in
   `app/api/webhook/route.ts`) — wire in S3/GCS/R2 there when you're ready.
-  `photoDataUrl` is stored as a base64 string in the meantime, fine for a demo,
-  not for real photo volume.
+  `photoDataUrls` is stored as an array of base64 strings in the meantime,
+  fine for a demo, not for real photo volume.
 
 ## PocketBase setup
 
@@ -21,15 +21,24 @@ form → appraisal-ticket confirmation pushed back into the LINE chat.
 2. In the PocketBase dashboard, create a collection named **`items`** with:
    | field | type |
    |---|---|
-   | brand | text |
+   | category | text (or select, matching `CATEGORIES` in `lib/schema.ts`) |
+   | brand | text, optional |
    | productName | text |
    | price | number |
    | condition | text (or select: S / A / B / C) |
    | store | text (or select, matching `STORES` in `lib/schema.ts`) |
    | status | text (or select: in_stock / sold) |
+   | metalType | text, optional (or select, matching `METAL_TYPES`) |
+   | metalPurity | text, optional — e.g. "18K", "PT950", "925" |
+   | metalWeight | number, optional — grams |
+   | gemstoneType | text, optional (or select, matching `GEMSTONE_TYPES`) |
+   | caratWeight | number, optional |
+   | gemstoneClarity | text, optional |
+   | gemstoneColor | text, optional |
+   | certification | text, optional — GIA/AGS report number, hallmark, etc. |
    | notes | text, optional |
    | lineUserId | text |
-   | photoDataUrl | text, optional |
+   | photoDataUrls | json, optional — array of base64 previews |
 
    `id` and `created` are automatic — `created` doubles as `registeredAt`.
 3. Leave the collection's **List/View/Create/Update API rules blank** (superusers

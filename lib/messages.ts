@@ -75,7 +75,7 @@ export function itemCarousel(items: InventoryItem[]) {
           backgroundColor: '#16140F',
           paddingAll: '16px',
           contents: [
-            { type: 'text', text: item.brand, size: 'xs', color: '#B08D57', weight: 'bold' },
+            { type: 'text', text: [item.category, item.brand].filter(Boolean).join(' · '), size: 'xs', color: '#B08D57', weight: 'bold' },
             {
               type: 'text',
               text: item.productName,
@@ -92,6 +92,22 @@ export function itemCarousel(items: InventoryItem[]) {
               color: '#A69C89',
               margin: 'sm',
             },
+            ...(item.metalType || item.gemstoneType
+              ? [
+                  {
+                    type: 'text',
+                    text: [
+                      item.metalType && [item.metalType, item.metalPurity].filter(Boolean).join(' '),
+                      item.gemstoneType && [item.gemstoneType, item.caratWeight ? `${item.caratWeight}ct` : null].filter(Boolean).join(' '),
+                    ]
+                      .filter(Boolean)
+                      .join(' · '),
+                    size: 'xs',
+                    color: '#A69C89',
+                    wrap: true,
+                  },
+                ]
+              : []),
             { type: 'text', text: item.store, size: 'xs', color: '#A69C89', wrap: true },
           ],
         },
