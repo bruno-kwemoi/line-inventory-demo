@@ -28,10 +28,11 @@ export async function getPocketBase(): Promise<PocketBase> {
 
   if (email && password && !client.authStore.isValid) {
     if (!authPromise) {
-      authPromise = client
-        .collection('_superusers')
-        .authWithPassword(email, password)
-        .then(() => undefined);
+      // NOTE: uses the pre-0.23 admin auth endpoint (pb.admins.*), not the
+      // newer `_superusers` collection — matched to whichever your server
+      // actually supports. If you upgrade PocketBase to 0.23+ later, switch
+      // this back to: client.collection('_superusers').authWithPassword(...)
+      authPromise = client.admins.authWithPassword(email, password).then(() => undefined);
     }
     await authPromise;
     authPromise = null;
