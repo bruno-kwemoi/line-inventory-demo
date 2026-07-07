@@ -1,4 +1,5 @@
 import { STORES, InventoryItem } from './schema';
+import type { PeriodSummary, FullSalesReport } from './db';
 
 // LINE flex carousels support up to 12 bubbles; capped a little below that
 // as a safety margin rather than relying on the exact platform limit.
@@ -75,7 +76,7 @@ export function itemCarousel(items: InventoryItem[]) {
           backgroundColor: '#16140F',
           paddingAll: '16px',
           contents: [
-            { type: 'text', text: [item.category, item.brand].filter(Boolean).join(' · '), size: 'xs', color: '#B08D57', weight: 'bold' },
+            { type: 'text', text: item.brand, size: 'xs', color: '#B08D57', weight: 'bold' },
             {
               type: 'text',
               text: item.productName,
@@ -92,22 +93,6 @@ export function itemCarousel(items: InventoryItem[]) {
               color: '#A69C89',
               margin: 'sm',
             },
-            ...(item.metalType || item.gemstoneType
-              ? [
-                  {
-                    type: 'text',
-                    text: [
-                      item.metalType && [item.metalType, item.metalPurity].filter(Boolean).join(' '),
-                      item.gemstoneType && [item.gemstoneType, item.caratWeight ? `${item.caratWeight}ct` : null].filter(Boolean).join(' '),
-                    ]
-                      .filter(Boolean)
-                      .join(' · '),
-                    size: 'xs',
-                    color: '#A69C89',
-                    wrap: true,
-                  },
-                ]
-              : []),
             { type: 'text', text: item.store, size: 'xs', color: '#A69C89', wrap: true },
           ],
         },
@@ -143,5 +128,100 @@ export function itemCarousel(items: InventoryItem[]) {
         },
       })),
     },
+  };
+}
+
+export function reportFlex(summary: PeriodSummary, maxRevenueForBar?: number) {
+  const storeLabel = summary.store === 'all' ? 'All stores' : summary.store;
+  const bar =
+    maxRevenueForBar && maxRevenueForBar > 0
+      ? [
+          {
+            type: 'box',
+            layout: 'horizontal',
+            height: '6px',
+            margin: 'md',
+            contents: [
+              {
+                type: 'box',
+                layout: 'vertical',
+                flex: Math.max(2, Math.round((summary.revenue / maxRevenueForBar) * 100)),
+                backgroundColor: '#B08D57',
+                contents: [],
+              },
+              {
+                type: 'box',
+                layout: 'vertical',
+                flex: 100 - Math.max(2, Math.round((summary.revenue / maxRevenueForBar) * 100)),
+                backgroundColor: '#2E2A22',
+                contents: [],
+              },
+            ],
+          },
+        ]
+      : [];
+
+  return {
+    type: 'flex',
+    altText: `${storeLabel} — ${summary.periodDays}-day summary`,
+    contents: {
+      type: 'bubble',
+      size: 'kilo',
+      body: {
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: '#16140F',
+        paddingAll: '20px',
+        contents: [
+          { type: 'text', text: `${summary.periodDays}-DAY SUMMARY`, size: 'xs', color: '#B08D57', weight: 'bold' },
+          { type: 'text', text: storeLabel, size: 'lg', color: '#EFE8DA', weight: 'bold', margin: 'sm', wrap: true },
+          { type: 'separator', margin: 'md', color: '#2E2A22' },
+          {
+            type: 'box',
+            layout: 'horizontal',
+            margin: 'md',
+            contents: [
+              { type: 'text', text: 'New items', size: 'sm', color: '#A69C89', flex: 1 },
+              { type: 'text', text: String(summary.newlyRegistered), size: 'sm', color: '#EFE8DA', align: 'end' },
+            ],
+          },
+          {
+            type: 'box',
+            layout: 'horizontal',
+            margin: 'sm',
+            contents: [
+              { type: 'text', text: 'Sold', size: 'sm', color: '#A69C89', flex: 1 },
+              { type: 'text', text: String(summary.sold), size: 'sm', color: '#EFE8DA', align: 'end' },
+            ],
+          },
+          {
+            type: 'box',
+            layout: 'horizontal',
+            margin: 'sm',
+            contents: [
+              { type: 'text', text: 'Revenue', size: 'sm', color: '#A69C89', flex: 1 },
+              { type: 'text', text: `¥${summary.revenue.toLocaleString()}`, size: 'sm', color: '#EFE8DA', align: 'end' },
+            ],
+          },
+          ...bar,
+        ],
+      },
+    },
+  };
+}
+
+/**
+ * The report actually pushed to owners: an "All stores" bubble first, then
+ * one bubble per store with a simple proportional bar so relative revenue
+ * is visible at a glance — as close to a "chart" as Flex Messages reasonably
+ * support without generating and hosting an actual image.
+ */
+export function salesReportCarousel(report: FullSalesReport) {
+  const maxRevenue = Math.max(1, ...report.perStore.map((s) => s.revenue));
+  const bubbles = [reportFlex(report.total), ...report.perStore.map((s) => reportFlex(s, maxRevenue))];
+  return {
+    type: 'flex',
+    altText: `${report.periodDays}-day sales report`,
+    contents: { type: 'carousel', contents: bubbles.map((b) => b.contents) },
   };
 }

@@ -17,8 +17,11 @@ let authPromise: Promise<void> | null = null;
 
 export async function getPocketBase(): Promise<PocketBase> {
   if (!client) {
-    const url = process.env.POCKETBASE_URL;
-    if (!url) throw new Error('POCKETBASE_URL is not set');
+    const rawUrl = process.env.POCKETBASE_URL;
+    if (!rawUrl) throw new Error('POCKETBASE_URL is not set');
+    // Guards against the common mistake of copying the dashboard URL
+    // (which ends in /_/) instead of the bare API origin.
+    const url = rawUrl.replace(/\/_\/?$/, '').replace(/\/$/, '');
     client = new PocketBase(url);
     client.autoCancellation(false);
   }

@@ -1,28 +1,19 @@
 'use client';
 
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import {
-  inventoryItemSchema,
-  InventoryItemInput,
-  CATEGORIES,
-  CONDITIONS,
-  STORES,
-  METAL_TYPES,
-  GEMSTONE_TYPES,
-  MAX_PHOTOS,
-} from '@/lib/schema';
+import { inventoryItemSchema, InventoryItemInput, CONDITIONS, STORES } from '@/lib/schema';
 import { useLiff, sendConfirmationToChat, closeLiffWindow } from '@/lib/liff-client';
 
-const BRANDS = ['Cartier', 'Van Cleef & Arpels', 'Tiffany & Co.', 'Bulgari', 'Harry Winston', 'Mikimoto', 'Rolex', 'Patek Philippe', 'Other'];
+const BRANDS = ['Rolex', 'Chanel', 'Hermès', 'Cartier', 'Louis Vuitton', 'Patek Philippe', 'Van Cleef & Arpels', 'Other'];
 
 type Step = 'photo' | 'details' | 'ticket';
 
 export default function RegisterPage() {
   const liff = useLiff();
   const [step, setStep] = useState<Step>('photo');
-  const [photos, setPhotos] = useState<string[]>([]);
+  const [photo, setPhoto] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState<InventoryItemInput | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -35,41 +26,38 @@ export default function RegisterPage() {
     watch,
   } = useForm<InventoryItemInput>({
     resolver: zodResolver(inventoryItemSchema),
-    defaultValues: { lineUserId: '', category: undefined, condition: undefined, store: undefined },
+    defaultValues: { lineUserId: '', condition: undefined, store: undefined },
   });
-
-  const category = watch('category');
 
   // Keep lineUserId in the form in sync with the resolved LIFF profile.
   if (liff.userId && watch('lineUserId') !== liff.userId) {
     setValue('lineUserId', liff.userId);
   }
 
+  // Pre-fill (not lock) the store field for known staff, so registering
+  // at your usual location doesn't require picking it every single time.
+  useEffect(() => {
+    if (!liff.userId) return;
+    fetch(`/api/staff?lineUserId=${encodeURIComponent(liff.userId)}`)
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.store) setValue('store', data.store);
+      })
+      .catch(() => {
+        /* no staff record yet — form just falls back to asking */
+      });
+  }, [liff.userId, setValue]);
+
   function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
-    const files = Array.from(e.target.files ?? []).slice(0, MAX_PHOTOS - photos.length);
-    if (files.length === 0) return;
-
-    Promise.all(
-      files.map(
-        (file) =>
-          new Promise<string>((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(reader.result as string);
-            reader.onerror = reject;
-            reader.readAsDataURL(file);
-          })
-      )
-    ).then((dataUrls) => {
-      const next = [...photos, ...dataUrls];
-      setPhotos(next);
-      setValue('photoDataUrls', next);
-    });
-  }
-
-  function removePhoto(index: number) {
-    const next = photos.filter((_, i) => i !== index);
-    setPhotos(next);
-    setValue('photoDataUrls', next);
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      setPhoto(reader.result as string);
+      setValue('photoDataUrl', reader.result as string);
+      setStep('details');
+    };
+    reader.readAsDataURL(file);
   }
 
   async function onSubmit(data: InventoryItemInput) {
@@ -83,7 +71,7 @@ export default function RegisterPage() {
       if (!res.ok) throw new Error('Registration failed');
       setSubmitted(data);
       setStep('ticket');
-      await sendConfirmationToChat(`Registered ${data.productName}${data.brand ? ` (${data.brand})` : ''} — ¥${data.price.toLocaleString()}`);
+      await sendConfirmationToChat(`Registered ${data.productName} (${data.brand}) — ¥${data.price.toLocaleString()}`);
     } catch (err) {
       console.error(err);
       alert('Could not register the item. Check your connection and try again.');
@@ -106,53 +94,17 @@ export default function RegisterPage() {
 
       {step === 'photo' && (
         <section className="mt-8 flex flex-1 flex-col items-center justify-center gap-6 text-center">
-          {photos.length === 0 ? (
-            <div className="rounded-tag border border-dashed border-hairline p-10">
-              <p className="font-display text-xl italic text-brassLight">New item</p>
-              <p className="mt-2 text-sm text-muted">Photograph the piece to begin the appraisal ticket.</p>
-            </div>
-          ) : (
-            <div className="grid w-full grid-cols-3 gap-2">
-              {photos.map((src, i) => (
-                <div key={i} className="relative">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={src} alt={`Item photo ${i + 1}`} className="h-24 w-full rounded-tag object-cover" />
-                  <button
-                    onClick={() => removePhoto(i)}
-                    className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-burgundy text-xs text-ivory"
-                    aria-label="Remove photo"
-                  >
-                    ×
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-          <input
-            ref={fileRef}
-            type="file"
-            accept="image/*"
-            capture="environment"
-            multiple
-            onChange={handleFile}
-            className="hidden"
-          />
-          {photos.length < MAX_PHOTOS && (
-            <button
-              onClick={() => fileRef.current?.click()}
-              className="w-full rounded-tag bg-brass py-3 font-body text-sm font-medium text-ink transition hover:bg-brassLight"
-            >
-              {photos.length === 0 ? 'Take photo' : `Add another photo (${photos.length}/${MAX_PHOTOS})`}
-            </button>
-          )}
-          {photos.length > 0 && (
-            <button
-              onClick={() => setStep('details')}
-              className="w-full rounded-tag border border-brass py-3 text-sm text-brassLight"
-            >
-              Continue
-            </button>
-          )}
+          <div className="rounded-tag border border-dashed border-hairline p-10">
+            <p className="font-display text-xl italic text-brassLight">New item</p>
+            <p className="mt-2 text-sm text-muted">Photograph the piece to begin the appraisal ticket.</p>
+          </div>
+          <input ref={fileRef} type="file" accept="image/*" capture="environment" onChange={handleFile} className="hidden" />
+          <button
+            onClick={() => fileRef.current?.click()}
+            className="w-full rounded-tag bg-brass py-3 font-body text-sm font-medium text-ink transition hover:bg-brassLight"
+          >
+            Take photo
+          </button>
           <button onClick={() => setStep('details')} className="text-xs text-muted underline underline-offset-4">
             Skip photo for now
           </button>
@@ -161,29 +113,14 @@ export default function RegisterPage() {
 
       {step === 'details' && (
         <form onSubmit={handleSubmit(onSubmit)} className="mt-6 flex flex-1 flex-col gap-5">
-          {photos.length > 0 && (
-            <div className="flex gap-2 overflow-x-auto">
-              {photos.map((src, i) => (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img key={i} src={src} alt="Item" className="h-20 w-20 flex-none rounded-tag object-cover" />
-              ))}
-            </div>
+          {photo && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={photo} alt="Item" className="h-40 w-full rounded-tag object-cover" />
           )}
 
-          <Field label="Category" error={errors.category?.message}>
-            <select {...register('category')} className={inputCls}>
-              <option value="">Select category</option>
-              {CATEGORIES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          </Field>
-
-          <Field label="Brand (optional)" error={errors.brand?.message}>
+          <Field label="Brand" error={errors.brand?.message}>
             <select {...register('brand')} className={inputCls}>
-              <option value="">No brand / bespoke</option>
+              <option value="">Select brand</option>
               {BRANDS.map((b) => (
                 <option key={b} value={b}>
                   {b}
@@ -193,7 +130,7 @@ export default function RegisterPage() {
           </Field>
 
           <Field label="Item name" error={errors.productName?.message}>
-            <input {...register('productName')} placeholder="e.g. Solitaire ring, 0.5ct" className={inputCls} />
+            <input {...register('productName')} placeholder="e.g. Submariner Date 41mm" className={inputCls} />
           </Field>
 
           <Field label="Price (¥)" error={errors.price?.message}>
@@ -228,77 +165,6 @@ export default function RegisterPage() {
                 </option>
               ))}
             </select>
-          </Field>
-
-          <div className="border-t border-hairline pt-4">
-            <p className="mb-3 text-xs uppercase tracking-wide text-brass">Metal</p>
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Type" error={errors.metalType?.message}>
-                <select {...register('metalType')} className={inputCls}>
-                  <option value="">—</option>
-                  {METAL_TYPES.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <Field label="Purity" error={errors.metalPurity?.message}>
-                <input {...register('metalPurity')} placeholder="18K, PT950, 925" className={inputCls} />
-              </Field>
-            </div>
-            <div className="mt-3">
-              <Field label="Weight (g)" error={errors.metalWeight?.message}>
-                <input
-                  type="number"
-                  step="0.01"
-                  inputMode="decimal"
-                  {...register('metalWeight', { valueAsNumber: true })}
-                  placeholder="5.2"
-                  className={inputCls}
-                />
-              </Field>
-            </div>
-          </div>
-
-          {category !== 'Watch' && (
-            <div className="border-t border-hairline pt-4">
-              <p className="mb-3 text-xs uppercase tracking-wide text-brass">Gemstone (optional)</p>
-              <div className="grid grid-cols-2 gap-3">
-                <Field label="Type" error={errors.gemstoneType?.message}>
-                  <select {...register('gemstoneType')} className={inputCls}>
-                    <option value="">—</option>
-                    {GEMSTONE_TYPES.map((g) => (
-                      <option key={g} value={g}>
-                        {g}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-                <Field label="Carat weight" error={errors.caratWeight?.message}>
-                  <input
-                    type="number"
-                    step="0.01"
-                    inputMode="decimal"
-                    {...register('caratWeight', { valueAsNumber: true })}
-                    placeholder="0.5"
-                    className={inputCls}
-                  />
-                </Field>
-              </div>
-              <div className="mt-3 grid grid-cols-2 gap-3">
-                <Field label="Clarity" error={errors.gemstoneClarity?.message}>
-                  <input {...register('gemstoneClarity')} placeholder="VS1, SI2…" className={inputCls} />
-                </Field>
-                <Field label="Color" error={errors.gemstoneColor?.message}>
-                  <input {...register('gemstoneColor')} placeholder="D, G…" className={inputCls} />
-                </Field>
-              </div>
-            </div>
-          )}
-
-          <Field label="Certification (optional)" error={errors.certification?.message}>
-            <input {...register('certification')} placeholder="GIA report #, hallmark…" className={inputCls} />
           </Field>
 
           <Field label="Notes (optional)" error={errors.notes?.message}>
@@ -356,26 +222,12 @@ function Ticket({ item, onDone }: { item: InventoryItemInput; onDone: () => void
         <div className="absolute -right-2.5 top-1/2 h-5 w-5 -translate-y-1/2 rounded-full bg-ink" />
         <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-brass">Registered · In stock</p>
         <p className="mt-3 font-display text-2xl italic text-ivory">{item.productName}</p>
-        <p className="text-sm text-muted">{[item.category, item.brand].filter(Boolean).join(' · ')}</p>
+        <p className="text-sm text-muted">{item.brand}</p>
         <div className="my-4 border-t border-dashed border-hairline" />
         <dl className="space-y-2 text-sm">
           <Row label="Price" value={`¥${item.price.toLocaleString()}`} />
           <Row label="Grade" value={item.condition} />
           <Row label="Store" value={item.store} />
-          {(item.metalType || item.metalPurity) && (
-            <Row label="Metal" value={[item.metalType, item.metalPurity].filter(Boolean).join(' ')} />
-          )}
-          {item.metalWeight && <Row label="Weight" value={`${item.metalWeight} g`} />}
-          {item.gemstoneType && (
-            <Row
-              label="Gemstone"
-              value={[item.gemstoneType, item.caratWeight ? `${item.caratWeight}ct` : null].filter(Boolean).join(' ')}
-            />
-          )}
-          {(item.gemstoneClarity || item.gemstoneColor) && (
-            <Row label="Clarity / Color" value={[item.gemstoneClarity, item.gemstoneColor].filter(Boolean).join(' / ')} />
-          )}
-          {item.certification && <Row label="Certification" value={item.certification} />}
         </dl>
       </div>
       <p className="text-center text-xs text-muted">Sent to the chat. Return to LINE to keep working.</p>

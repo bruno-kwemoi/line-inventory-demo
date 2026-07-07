@@ -26,20 +26,12 @@ const richMenuDefinition = {
   chatBarText: 'Menu',
   areas: [
     {
-      bounds: { x: 0, y: 0, width: 625, height: 843 },
-      action: { type: 'uri', uri: `https://liff.line.me/${process.env.NEXT_PUBLIC_LIFF_ID}/register` },
+      bounds: { x: 0, y: 0, width: 1250, height: 843 },
+      action: { type: 'uri', uri: `https://liff.line.me/${process.env.NEXT_PUBLIC_LIFF_ID}` },
     },
     {
-      bounds: { x: 625, y: 0, width: 625, height: 843 },
-      action: { type: 'postback', data: 'action=check_stock', displayText: 'Check stock' },
-    },
-    {
-      bounds: { x: 1250, y: 0, width: 625, height: 843 },
-      action: { type: 'postback', data: 'action=sold', displayText: 'Mark sold' },
-    },
-    {
-      bounds: { x: 1875, y: 0, width: 625, height: 843 },
-      action: { type: 'postback', data: 'action=transfer', displayText: 'Transfer store' },
+      bounds: { x: 1250, y: 0, width: 1250, height: 843 },
+      action: { type: 'postback', data: 'action=pick_store', displayText: 'Inventory' },
     },
   ],
 };

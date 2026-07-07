@@ -4,9 +4,3 @@
 
 [[plugins]]
   package = "@netlify/plugin-nextjs"
-
-[[redirects]]
-  from = "/webhook"
-  to = "/api/webhook"
-  status = 200
-  force = true

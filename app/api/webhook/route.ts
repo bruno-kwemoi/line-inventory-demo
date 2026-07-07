@@ -45,6 +45,11 @@ async function handleEvent(event: WebhookEvent) {
   try {
     // First contact (or re-follow after unblocking) — show the menu right away.
     if (event.type === 'follow') {
+      if (event.source.type === 'user') {
+        // Handy when wiring up OWNER_LINE_USER_IDS — grab it from here, or
+        // just have the owner type "id" once they've followed (see below).
+        console.log('New follower userId:', event.source.userId);
+      }
       await reply(event.replyToken, mainMenuMessage());
       return;
     }
@@ -67,8 +72,15 @@ async function handleEvent(event: WebhookEvent) {
 
     // Any plain text message falls back to the menu, rather than a canned
     // "not set up to reply" response — this is what staff see if they type
-    // something instead of using the buttons.
+    // something instead of using the buttons. "id"/"myid" is a self-serve
+    // way for owners to grab their LINE userId for OWNER_LINE_USER_IDS,
+    // without needing to dig through server logs or open a LIFF page.
     if (event.type === 'message' && event.message.type === 'text') {
+      const text = event.message.text.trim().toLowerCase();
+      if ((text === 'id' || text === 'myid') && event.source.type === 'user') {
+        await replyText(event.replyToken, `Your LINE user ID:\n${event.source.userId}`);
+        return;
+      }
       await reply(event.replyToken, mainMenuMessage());
       return;
     }

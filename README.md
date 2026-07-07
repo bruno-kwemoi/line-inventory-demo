@@ -11,8 +11,8 @@ form → appraisal-ticket confirmation pushed back into the LINE chat.
 - **Stubbed for the demo**: photo bytes are downloaded from LINE in the webhook
   handler but not re-uploaded anywhere (there's a `TODO` in
   `app/api/webhook/route.ts`) — wire in S3/GCS/R2 there when you're ready.
-  `photoDataUrls` is stored as an array of base64 strings in the meantime,
-  fine for a demo, not for real photo volume.
+  `photoDataUrl` is stored as a base64 string in the meantime, fine for a demo,
+  not for real photo volume.
 
 ## PocketBase setup
 
@@ -21,24 +21,16 @@ form → appraisal-ticket confirmation pushed back into the LINE chat.
 2. In the PocketBase dashboard, create a collection named **`items`** with:
    | field | type |
    |---|---|
-   | category | text (or select, matching `CATEGORIES` in `lib/schema.ts`) |
-   | brand | text, optional |
+   | brand | text |
    | productName | text |
    | price | number |
    | condition | text (or select: S / A / B / C) |
    | store | text (or select, matching `STORES` in `lib/schema.ts`) |
    | status | text (or select: in_stock / sold) |
-   | metalType | text, optional (or select, matching `METAL_TYPES`) |
-   | metalPurity | text, optional — e.g. "18K", "PT950", "925" |
-   | metalWeight | number, optional — grams |
-   | gemstoneType | text, optional (or select, matching `GEMSTONE_TYPES`) |
-   | caratWeight | number, optional |
-   | gemstoneClarity | text, optional |
-   | gemstoneColor | text, optional |
-   | certification | text, optional — GIA/AGS report number, hallmark, etc. |
    | notes | text, optional |
    | lineUserId | text |
-   | photoDataUrls | json, optional — array of base64 previews |
+   | photoDataUrl | text, optional |
+   | soldAt | text, optional (ISO date string, set automatically when marked sold) |
 
    `id` and `created` are automatic — `created` doubles as `registeredAt`.
 3. Leave the collection's **List/View/Create/Update API rules blank** (superusers
@@ -105,9 +97,12 @@ Then in the console, set the **Webhook URL** (Messaging API tab) to
    items as swipeable cards, each with **Sold** and **Transfer** buttons.
    Transfer asks which destination store (excluding the current one) and
    moves the item there — still in stock, just relocated.
-4. Any typed message (not a button tap) brings the menu back up.
+4. Any typed message (not a button tap) brings the menu back up — except
+   the words **"id"** or **"myid"**, which reply with the sender's own LINE
+   userId. That's the easiest way for an owner to get their ID for
+   `OWNER_LINE_USER_IDS`: have them message the bot that word once.
 
-## 5. Rich menu (the "New Item / Check Stock / Sold / Transfer" buttons)
+## 5. Rich menu (the "New Item / Inventory" buttons)
 
 ```bash
 # put a 2500x843px PNG at scripts/rich-menu.png first
@@ -117,7 +112,48 @@ LINE_CHANNEL_ACCESS_TOKEN=xxx NEXT_PUBLIC_LIFF_ID=xxx npm run setup-rich-menu
 Re-run this any time you change button positions — LINE requires a new
 `richMenuId` per layout, menus aren't editable in place.
 
-## 6. Deploy
+## 6. Sales reports
+
+`POST /api/push-report` pushes an all-stores total plus a per-store
+breakdown (new items, sold count, revenue, and a simple bar comparing
+revenue across stores) to everyone in `OWNER_LINE_USER_IDS`.
+
+```bash
+# weekly (default, last 7 days)
+curl -X POST https://<your-domain>/api/push-report \
+  -H "x-cron-secret: <your CRON_SECRET>"
+
+# monthly (last 30 days)
+curl -X POST "https://<your-domain>/api/push-report?period=monthly" \
+  -H "x-cron-secret: <your CRON_SECRET>"
+```
+
+This isn't triggered automatically — wire it to a scheduler. A GitHub
+Actions workflow is the simplest option since the project's already on
+GitHub (`.github/workflows/weekly-report.yml`):
+
+```yaml
+name: Weekly sales report
+on:
+  schedule:
+    - cron: '0 9 * * 1' # 9am UTC every Monday — adjust for JST if needed
+  workflow_dispatch: {} # lets you trigger it manually from the Actions tab too
+
+jobs:
+  push-report:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          curl -X POST "${{ secrets.APP_URL }}/api/push-report" \
+            -H "x-cron-secret: ${{ secrets.CRON_SECRET }}"
+```
+
+Add `APP_URL` and `CRON_SECRET` under the repo's **Settings → Secrets and
+variables → Actions**. Swap the `cron` schedule's day/hour for monthly, or
+just add a second job with `?period=monthly` on a `0 9 1 * *` schedule
+(first of the month).
+
+## 7. Deploy
 
 Deployed via Netlify (connected to your GitHub repo, auto-detects Next.js
 through `netlify.toml` / `@netlify/plugin-nextjs`). After deploying:
@@ -138,13 +174,14 @@ through `netlify.toml` / `@netlify/plugin-nextjs`). After deploying:
 ```
 app/api/webhook/route.ts     bot backend — receives LINE events, drives the menu/inventory/sell/transfer flows
 app/api/inventory/route.ts   LIFF form posts here; pushes confirmation card
-app/api/push-report/route.ts weekly owner summary, trigger via cron
+app/api/push-report/route.ts sales report push (weekly/monthly), trigger via the GH Actions workflow below
 app/register/page.tsx        the LIFF form itself
 lib/line.ts                  Messaging API client + signature verification
 lib/liff-client.ts           client-side LIFF init / profile hook
 lib/pocketbase.ts            PocketBase client + superuser auth
-lib/db.ts                    data access (listItems, createItem, sellItem, transferItem, etc.)
-lib/messages.ts              LINE message builders — menu, store quick-reply, item carousel
+lib/db.ts                    data access (listItems, createItem, sellItem, transferItem, periodSummary, etc.)
+lib/messages.ts              LINE message builders — menu, store quick-reply, item carousel, sales report
 lib/schema.ts                shared Zod schema (form + API validate the same shape)
 scripts/setup-rich-menu.mjs  one-time rich menu creation/upload
+.github/workflows/weekly-report.yml  scheduled trigger for the sales report
 ```
