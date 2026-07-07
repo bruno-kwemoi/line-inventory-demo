@@ -28,11 +28,22 @@ export async function getPocketBase(): Promise<PocketBase> {
 
   if (email && password && !client.authStore.isValid) {
     if (!authPromise) {
-      // NOTE: uses the pre-0.23 admin auth endpoint (pb.admins.*), not the
-      // newer `_superusers` collection — matched to whichever your server
-      // actually supports. If you upgrade PocketBase to 0.23+ later, switch
-      // this back to: client.collection('_superusers').authWithPassword(...)
-      authPromise = client.admins.authWithPassword(email, password).then(() => undefined);
+      // The installed SDK version may internally route pb.admins.* to the
+      // newer _superusers endpoint regardless of the method name, which
+      // won't work against a pre-0.23 server. Hitting the legacy endpoint
+      // directly with a raw request sidesteps that ambiguity entirely.
+      authPromise = (async () => {
+        const res = await fetch(`${client!.baseUrl}/api/admins/auth-with-password`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ identity: email, password }),
+        });
+        if (!res.ok) {
+          throw new Error(`PocketBase admin auth failed: ${res.status} ${await res.text()}`);
+        }
+        const data = await res.json();
+        client!.authStore.save(data.token, data.admin);
+      })();
     }
     await authPromise;
     authPromise = null;
