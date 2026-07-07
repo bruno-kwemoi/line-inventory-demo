@@ -6,15 +6,24 @@ import type { RecordModel } from 'pocketbase';
  * Data lives in PocketBase now. Create a collection named "items" in your
  * PocketBase dashboard with these fields before running this:
  *
- *   brand         text
- *   productName   text
- *   price         number
- *   condition     text   (or select: S / A / B / C)
- *   store         text   (or select, matching STORES in lib/schema.ts)
- *   status        text   (or select: in_stock / sold)
- *   notes         text   (optional)
- *   lineUserId    text
- *   photoDataUrl  text   (optional — base64 preview; swap for a file field + real storage later)
+ *   category        text   (or select, matching CATEGORIES in lib/schema.ts)
+ *   brand           text   (optional)
+ *   productName     text
+ *   price           number
+ *   condition       text   (or select: S / A / B / C)
+ *   store           text   (or select, matching STORES in lib/schema.ts)
+ *   status          text   (or select: in_stock / sold)
+ *   metalType       text   (optional, or select, matching METAL_TYPES)
+ *   metalPurity     text   (optional)
+ *   metalWeight     number (optional)
+ *   gemstoneType    text   (optional, or select, matching GEMSTONE_TYPES)
+ *   caratWeight     number (optional)
+ *   gemstoneClarity text   (optional)
+ *   gemstoneColor   text   (optional)
+ *   certification   text   (optional)
+ *   notes           text   (optional)
+ *   lineUserId      text
+ *   photoDataUrls   json   (optional — array of base64 previews; swap for a file field + real storage later)
  *
  * PocketBase already gives every record an `id` and a `created` timestamp,
  * so those aren't separate fields — see toInventoryItem() below.
@@ -28,15 +37,24 @@ const COLLECTION = 'items';
 function toInventoryItem(record: RecordModel): InventoryItem {
   return {
     id: record.id,
-    brand: record.brand,
+    category: record.category,
+    brand: record.brand || undefined,
     productName: record.productName,
     price: record.price,
     condition: record.condition,
     store: record.store,
     status: record.status,
+    metalType: record.metalType || undefined,
+    metalPurity: record.metalPurity || undefined,
+    metalWeight: record.metalWeight || undefined,
+    gemstoneType: record.gemstoneType || undefined,
+    caratWeight: record.caratWeight || undefined,
+    gemstoneClarity: record.gemstoneClarity || undefined,
+    gemstoneColor: record.gemstoneColor || undefined,
+    certification: record.certification || undefined,
     notes: record.notes || undefined,
     lineUserId: record.lineUserId,
-    photoDataUrl: record.photoDataUrl || undefined,
+    photoDataUrls: record.photoDataUrls?.length ? record.photoDataUrls : undefined,
     registeredAt: record.created,
   };
 }
