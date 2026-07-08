@@ -1,4 +1,4 @@
-import { STORES, InventoryItem } from './schema';
+import { STORES, CATEGORIES, InventoryItem } from './schema';
 import type { PeriodSummary, FullSalesReport } from './db';
 
 // LINE flex carousels support up to 12 bubbles; capped a little below that
@@ -60,6 +60,29 @@ export function storeQuickReply(text: string, actionName: string, extra: Record<
   };
 }
 
+export function categoryQuickReply(text: string, store: string) {
+  const options = ['All', ...CATEGORIES];
+  return {
+    type: 'text',
+    text,
+    quickReply: {
+      items: options.map((category) => ({
+        type: 'action',
+        action: {
+          type: 'postback',
+          label: category.slice(0, MAX_LABEL_LENGTH),
+          data: new URLSearchParams({
+            action: 'inventory',
+            store,
+            category: category === 'All' ? 'all' : category,
+          }).toString(),
+          displayText: category,
+        },
+      })),
+    },
+  };
+}
+
 export function itemCarousel(items: InventoryItem[]) {
   const shown = items.slice(0, MAX_CAROUSEL_ITEMS);
   return {
@@ -76,7 +99,7 @@ export function itemCarousel(items: InventoryItem[]) {
           backgroundColor: '#16140F',
           paddingAll: '16px',
           contents: [
-            { type: 'text', text: item.brand, size: 'xs', color: '#B08D57', weight: 'bold' },
+            { type: 'text', text: `${item.category.toUpperCase()} · ${item.brand}`, size: 'xs', color: '#B08D57', weight: 'bold' },
             {
               type: 'text',
               text: item.productName,

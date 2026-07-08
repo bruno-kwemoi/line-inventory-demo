@@ -2,8 +2,10 @@ import { z } from 'zod';
 
 export const CONDITIONS = ['S', 'A', 'B', 'C'] as const;
 export const STORES = ['Store A — Ginza', 'Store B — Omotesando', 'Store C — Shinjuku'] as const;
+export const CATEGORIES = ['Bags', 'Watches', 'Jewelry', 'Accessories'] as const;
 
 export const inventoryItemSchema = z.object({
+  category: z.enum(CATEGORIES, { errorMap: () => ({ message: 'Select a category' }) }),
   brand: z.string().min(1, 'Select a brand'),
   productName: z.string().min(1, 'Enter the item name'),
   price: z

@@ -7,6 +7,7 @@ import type { RecordModel } from 'pocketbase';
  * PocketBase dashboard with these fields before running this:
  *
  *   brand         text
+ *   category      text   (or select, matching CATEGORIES in lib/schema.ts)
  *   productName   text
  *   price         number
  *   condition     text   (or select: S / A / B / C)
@@ -29,6 +30,7 @@ function toInventoryItem(record: RecordModel): InventoryItem {
   return {
     id: record.id,
     brand: record.brand,
+    category: record.category,
     productName: record.productName,
     price: record.price,
     condition: record.condition,
@@ -42,7 +44,7 @@ function toInventoryItem(record: RecordModel): InventoryItem {
   };
 }
 
-export async function listItems(filter?: { store?: string; status?: Status }) {
+export async function listItems(filter?: { store?: string; status?: Status; category?: string }) {
   const pb = await getPocketBase();
   const parts: string[] = [];
   const params: Record<string, unknown> = {};
@@ -54,6 +56,10 @@ export async function listItems(filter?: { store?: string; status?: Status }) {
   if (filter?.status) {
     parts.push('status = {:status}');
     params.status = filter.status;
+  }
+  if (filter?.category) {
+    parts.push('category = {:category}');
+    params.category = filter.category;
   }
 
   const records = await pb.collection(COLLECTION).getFullList({

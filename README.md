@@ -21,6 +21,7 @@ form → appraisal-ticket confirmation pushed back into the LINE chat.
 2. In the PocketBase dashboard, create a collection named **`items`** with:
    | field | type |
    |---|---|
+   | category | text (or select, matching `CATEGORIES` in `lib/schema.ts`: Bags / Watches / Jewelry / Accessories) |
    | brand | text |
    | productName | text |
    | price | number |
@@ -33,11 +34,23 @@ form → appraisal-ticket confirmation pushed back into the LINE chat.
    | soldAt | text, optional (ISO date string, set automatically when marked sold) |
 
    `id` and `created` are automatic — `created` doubles as `registeredAt`.
-3. Leave the collection's **List/View/Create/Update API rules blank** (superusers
-   only). This app authenticates as a superuser (see `lib/pocketbase.ts`), so
-   nothing else needs public access — leaving the rules open would let anyone
-   with the collection URL read or write your inventory.
-4. Set `POCKETBASE_URL`, `POCKETBASE_ADMIN_EMAIL`, `POCKETBASE_ADMIN_PASSWORD`
+3. Create a second collection named **`staff`** (optional, but skips asking
+   "which store?" for known staff on the registration form):
+   | field | type |
+   |---|---|
+   | lineUserId | text |
+   | store | text (or select, matching `STORES`) |
+   | displayName | text, optional |
+
+   Add a row per staff member once you have their LINE userId — same "id"/
+   "myid" chat trick works for staff as it does for owners. Not required:
+   with no matching row, the form just falls back to asking which store.
+4. Leave both collections' **List/View/Create/Update API rules blank**
+   (superusers only). This app authenticates as a superuser (see
+   `lib/pocketbase.ts`), so nothing else needs public access — leaving the
+   rules open would let anyone with the collection URL read or write your
+   data.
+5. Set `POCKETBASE_URL`, `POCKETBASE_ADMIN_EMAIL`, `POCKETBASE_ADMIN_PASSWORD`
    in `.env.local`.
 
 ## 1. Install
@@ -90,13 +103,17 @@ Then in the console, set the **Webhook URL** (Messaging API tab) to
 
 1. Add the Official Account as a friend (QR code is in the console) — you'll
    get the menu (New Item / Inventory) right away.
-2. **New Item**: send a photo in chat, or tap the menu button → fills out
+2. **New Item**: send a photo in chat, or tap the menu button → picks a
+   category (Bags/Watches/Jewelry/Accessories) → fills out
    brand/price/condition/store → submits → a ticket-style confirmation card
-   pushes back into the chat.
-3. **Inventory**: tap the menu button → pick a store → see its in-stock
-   items as swipeable cards, each with **Sold** and **Transfer** buttons.
-   Transfer asks which destination store (excluding the current one) and
-   moves the item there — still in stock, just relocated.
+   pushes back into the chat. If the sender has a matching row in the
+   `staff` collection, store is pre-filled (still editable) instead of
+   blank.
+3. **Inventory**: tap the menu button → pick a store → pick a category (or
+   "All") → see its in-stock items as swipeable cards, each with **Sold**
+   and **Transfer** buttons. Transfer asks which destination store
+   (excluding the current one) and moves the item there — still in stock,
+   just relocated.
 4. Any typed message (not a button tap) brings the menu back up — except
    the words **"id"** or **"myid"**, which reply with the sender's own LINE
    userId. That's the easiest way for an owner to get their ID for
@@ -174,11 +191,13 @@ through `netlify.toml` / `@netlify/plugin-nextjs`). After deploying:
 ```
 app/api/webhook/route.ts     bot backend — receives LINE events, drives the menu/inventory/sell/transfer flows
 app/api/inventory/route.ts   LIFF form posts here; pushes confirmation card
+app/api/staff/route.ts       looks up a staff member's store, for form pre-fill
 app/api/push-report/route.ts sales report push (weekly/monthly), trigger via the GH Actions workflow below
 app/register/page.tsx        the LIFF form itself
 lib/line.ts                  Messaging API client + signature verification
 lib/liff-client.ts           client-side LIFF init / profile hook
 lib/pocketbase.ts            PocketBase client + superuser auth
+lib/staff.ts                 looks up a staff member's store from the staff collection
 lib/db.ts                    data access (listItems, createItem, sellItem, transferItem, periodSummary, etc.)
 lib/messages.ts              LINE message builders — menu, store quick-reply, item carousel, sales report
 lib/schema.ts                shared Zod schema (form + API validate the same shape)

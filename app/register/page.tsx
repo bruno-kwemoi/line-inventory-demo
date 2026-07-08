@@ -3,7 +3,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { inventoryItemSchema, InventoryItemInput, CONDITIONS, STORES } from '@/lib/schema';
+import { inventoryItemSchema, InventoryItemInput, CONDITIONS, STORES, CATEGORIES } from '@/lib/schema';
 import { useLiff, sendConfirmationToChat, closeLiffWindow } from '@/lib/liff-client';
 
 const BRANDS = ['Rolex', 'Chanel', 'Hermès', 'Cartier', 'Louis Vuitton', 'Patek Philippe', 'Van Cleef & Arpels', 'Other'];
@@ -26,7 +26,7 @@ export default function RegisterPage() {
     watch,
   } = useForm<InventoryItemInput>({
     resolver: zodResolver(inventoryItemSchema),
-    defaultValues: { lineUserId: '', condition: undefined, store: undefined },
+    defaultValues: { lineUserId: '', category: undefined, condition: undefined, store: undefined },
   });
 
   // Keep lineUserId in the form in sync with the resolved LIFF profile.
@@ -117,6 +117,19 @@ export default function RegisterPage() {
             // eslint-disable-next-line @next/next/no-img-element
             <img src={photo} alt="Item" className="h-40 w-full rounded-tag object-cover" />
           )}
+
+          <Field label="Category" error={errors.category?.message}>
+            <div className="grid grid-cols-2 gap-2">
+              {CATEGORIES.map((c) => (
+                <label key={c} className="cursor-pointer">
+                  <input type="radio" value={c} {...register('category')} className="peer sr-only" />
+                  <div className="rounded-tag border border-hairline py-2.5 text-center text-sm text-muted peer-checked:border-brass peer-checked:bg-brass/10 peer-checked:text-brassLight">
+                    {c}
+                  </div>
+                </label>
+              ))}
+            </div>
+          </Field>
 
           <Field label="Brand" error={errors.brand?.message}>
             <select {...register('brand')} className={inputCls}>
@@ -222,7 +235,7 @@ function Ticket({ item, onDone }: { item: InventoryItemInput; onDone: () => void
         <div className="absolute -right-2.5 top-1/2 h-5 w-5 -translate-y-1/2 rounded-full bg-ink" />
         <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-brass">Registered · In stock</p>
         <p className="mt-3 font-display text-2xl italic text-ivory">{item.productName}</p>
-        <p className="text-sm text-muted">{item.brand}</p>
+        <p className="text-sm text-muted">{item.category} · {item.brand}</p>
         <div className="my-4 border-t border-dashed border-hairline" />
         <dl className="space-y-2 text-sm">
           <Row label="Price" value={`¥${item.price.toLocaleString()}`} />

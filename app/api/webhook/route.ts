@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { lineClient, replyText, downloadContent } from '@/lib/line';
 import { listItems, getItem, sellItem, transferItem } from '@/lib/db';
-import { mainMenuMessage, storeQuickReply, itemCarousel } from '@/lib/messages';
+import { mainMenuMessage, storeQuickReply, categoryQuickReply, itemCarousel } from '@/lib/messages';
 import type { WebhookEvent, Message } from '@line/bot-sdk';
 
 export const runtime = 'nodejs';
@@ -92,14 +92,26 @@ async function handleEvent(event: WebhookEvent) {
       const store = params.get('store');
 
       if (action === 'pick_store') {
-        await reply(event.replyToken, storeQuickReply('Which store?', 'inventory'));
+        // Store first, then category — asking both up front would need a
+        // 3x4 grid of Quick Replies at once, which doesn't fit LINE's UI well.
+        await reply(event.replyToken, storeQuickReply('Which store?', 'pick_category'));
+        return;
+      }
+
+      if (action === 'pick_category' && store) {
+        await reply(event.replyToken, categoryQuickReply(`Category at ${store}?`, store));
         return;
       }
 
       if (action === 'inventory' && store) {
-        const items = await listItems({ store, status: 'in_stock' });
+        const category = params.get('category');
+        const items = await listItems({
+          store,
+          status: 'in_stock',
+          category: category && category !== 'all' ? category : undefined,
+        });
         if (items.length === 0) {
-          await replyText(event.replyToken, `No items in stock at ${store}.`);
+          await replyText(event.replyToken, `No items in stock at ${store}${category && category !== 'all' ? ` in ${category}` : ''}.`);
         } else {
           await reply(event.replyToken, itemCarousel(items));
         }
